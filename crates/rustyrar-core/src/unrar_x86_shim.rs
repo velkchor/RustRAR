@@ -37,7 +37,7 @@ fn callbacks() -> &'static Mutex<HashMap<usize, CdeclCallback>> {
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-unsafe extern "system" fn stdcall_trampoline(
+extern "system" fn stdcall_trampoline(
     msg: c_uint,
     user_data: isize,
     p1: isize,
