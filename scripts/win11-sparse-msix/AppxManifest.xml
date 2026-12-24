@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows 11 Sparse MSIX Package Manifest Template for RustRAR
+  Use with `makeappx pack /d . /p RustRAR.msix /nv` + Authenticode code-signing
+  and register via `Add-AppxPackage -Path RustRAR.msix -ExternalLocation "$INSTDIR"`.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap uap10 rescap desktop4 desktop5 com">
+  <Identity Name="RustRAR.Desktop" Publisher="CN=RustRAR" Version="0.4.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>RustRAR</DisplayName>
+    <PublisherDisplayName>RustRAR</PublisherDisplayName>
+    <Logo>128x128.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="tr-tr" />
+  </Resources>
+  <Applications>
+    <Application Id="RustRAR" Executable="rustyrar-desktop.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements DisplayName="RustRAR" Description="Fast, memory-safe archive manager" Square150x150Logo="128x128.png" Square44x44Logo="32x32.png" BackgroundColor="transparent" />
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="RustRARCompress" Clsid="9F8E7D6C-5B4A-4321-89AB-CDEF01234567" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".zip">
+              <desktop5:Verb Id="RustRARExtract" Clsid="9F8E7D6C-5B4A-4321-89AB-CDEF01234568" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>

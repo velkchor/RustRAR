@@ -1,0 +1,217 @@
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
+use std::path::Path;
+use unrar::Archive;
+
+use crate::formats::{build_listing, format_unix_timestamp, make_entry, matches_selection};
+use crate::model::{ArchiveFormat, ArchiveListing, OperationSummary, PreviewContent, TestSummary};
+use crate::preview::build_preview;
+use crate::progress::{CancelToken, ProgressTracker};
+use crate::security::{normalize_archive_entry_path, sanitize_extract_path};
+use crate::RustyRarError;
+
+pub fn list_rar(path: &Path, password: Option<&str>) -> Result<ArchiveListing, RustyRarError> {
+    let open = match password {
+        Some(pw) => Archive::with_password(path, pw).open_for_listing(),
+        None => Archive::new(path).open_for_listing(),
+    }
+    .map_err(map_rar_error)?;
+
+    let mut entries = Vec::new();
+    let mut cursor = open;
+    while let Some(header) = cursor.read_header().map_err(map_rar_error)? {
+        let entry = header.entry();
+        let raw_name = entry.filename.to_string_lossy().into_owned();
+        if let Ok(norm) = normalize_archive_entry_path(&raw_name) {
+            if !norm.is_empty() {
+                let modified = format_unix_timestamp(entry.file_time as u64);
+                entries.push(make_entry(
+                    &norm,
+                    entry.is_directory(),
+                    entry.unpacked_size,
+                    None,
+                    modified,
+                    entry.is_encrypted(),
+                    Some("RAR".to_owned()),
+                    Some(entry.file_crc),
+                )?);
+            }
+        }
+        cursor = header.skip().map_err(map_rar_error)?;
+    }
+
+    build_listing(path, ArchiveFormat::Rar, entries)
+}
+
+pub fn extract_rar(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: Option<&str>,
+    selected: &[String],
+    overwrite: bool,
+    tracker: &ProgressTracker,
+    cancel: &CancelToken,
+) -> Result<OperationSummary, RustyRarError> {
+    cancel.check()?;
+    fs::create_dir_all(dest_dir)?;
+
+    // Quick pass for totals when unencrypted headers are readable
+    if let Ok(listing) = list_rar(archive_path, password) {
+        tracker.set_totals(listing.entry_count as u64, listing.total_uncompressed);
+    }
+
+    let mut cursor = match password {
+        Some(pw) => Archive::with_password(archive_path, pw).open_for_processing(),
+        None => Archive::new(archive_path).open_for_processing(),
+    }
+    .map_err(map_rar_error)?;
+
+    while let Some(header) = cursor.read_header().map_err(map_rar_error)? {
+        cancel.check()?;
+        let entry = header.entry();
+        let raw_name = entry.filename.to_string_lossy().into_owned();
+        let is_dir = entry.is_directory();
+        let unpacked_size = entry.unpacked_size;
+        let encrypted = entry.is_encrypted();
+
+        if encrypted && password.is_none() {
+            return Err(RustyRarError::PasswordRequired);
+        }
+
+        let norm = normalize_archive_entry_path(&raw_name)?;
+        if norm.is_empty() || !matches_selection(&norm, selected) {
+            cursor = header.skip().map_err(map_rar_error)?;
+            continue;
+        }
+
+        let target = sanitize_extract_path(dest_dir, &raw_name)?;
+        tracker.set_current_file(&norm);
+
+        if is_dir {
+            fs::create_dir_all(&target)?;
+            cursor = header.skip().map_err(map_rar_error)?;
+            continue;
+        }
+
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if target.exists() && !overwrite {
+            return Err(RustyRarError::AlreadyExists(target.display().to_string()));
+        }
+
+        let (data, next) = header.read().map_err(map_rar_error)?;
+        let mut out = BufWriter::new(File::create(&target)?);
+        out.write_all(&data)?;
+        out.flush()?;
+
+        tracker.inc_bytes(unpacked_size.max(data.len() as u64));
+        tracker.inc_files(1);
+        cursor = next;
+    }
+
+    tracker.finish();
+    let snap = tracker.snapshot();
+    Ok(OperationSummary {
+        output_path: dest_dir.to_path_buf(),
+        format: ArchiveFormat::Rar,
+        files_processed: snap.files_done,
+        bytes_processed: snap.bytes_done,
+        elapsed_ms: snap.elapsed_ms,
+        average_speed_mb_s: snap.speed_mb_s,
+        split_parts: None,
+    })
+}
+
+pub fn test_rar(
+    archive_path: &Path,
+    password: Option<&str>,
+    tracker: &ProgressTracker,
+    cancel: &CancelToken,
+) -> Result<TestSummary, RustyRarError> {
+    cancel.check()?;
+    let mut cursor = match password {
+        Some(pw) => Archive::with_password(archive_path, pw).open_for_processing(),
+        None => Archive::new(archive_path).open_for_processing(),
+    }
+    .map_err(map_rar_error)?;
+
+    let mut tested = 0u64;
+    let mut bytes = 0u64;
+
+    while let Some(header) = cursor.read_header().map_err(map_rar_error)? {
+        cancel.check()?;
+        let entry = header.entry();
+        let raw_name = entry.filename.to_string_lossy().into_owned();
+        let is_dir = entry.is_directory();
+        if entry.is_encrypted() && password.is_none() {
+            return Err(RustyRarError::PasswordRequired);
+        }
+        let _ = normalize_archive_entry_path(&raw_name)?;
+        tracker.set_current_file(&raw_name);
+        if is_dir {
+            cursor = header.skip().map_err(map_rar_error)?;
+        } else {
+            let (data, next) = header.read().map_err(map_rar_error)?;
+            bytes = bytes.saturating_add(data.len() as u64);
+            tracker.inc_bytes(data.len() as u64);
+            tested += 1;
+            tracker.inc_files(1);
+            cursor = next;
+        }
+    }
+
+    tracker.finish();
+    Ok(TestSummary {
+        archive_path: archive_path.to_path_buf(),
+        format: ArchiveFormat::Rar,
+        files_tested: tested,
+        bytes_verified: bytes,
+        elapsed_ms: tracker.elapsed().as_millis() as u64,
+        ok: true,
+    })
+}
+
+pub fn preview_rar(
+    archive_path: &Path,
+    entry_path: &str,
+    password: Option<&str>,
+) -> Result<PreviewContent, RustyRarError> {
+    let target_norm = normalize_archive_entry_path(entry_path)?;
+    let mut cursor = match password {
+        Some(pw) => Archive::with_password(archive_path, pw).open_for_processing(),
+        None => Archive::new(archive_path).open_for_processing(),
+    }
+    .map_err(map_rar_error)?;
+
+    while let Some(header) = cursor.read_header().map_err(map_rar_error)? {
+        let entry = header.entry();
+        let raw_name = entry.filename.to_string_lossy().into_owned();
+        let is_dir = entry.is_directory();
+        let total = entry.unpacked_size;
+        if let Ok(norm) = normalize_archive_entry_path(&raw_name) {
+            if norm == target_norm && !is_dir {
+                if entry.is_encrypted() && password.is_none() {
+                    return Err(RustyRarError::PasswordRequired);
+                }
+                let (data, _) = header.read().map_err(map_rar_error)?;
+                return Ok(build_preview(&norm, &data, total));
+            }
+        }
+        cursor = header.skip().map_err(map_rar_error)?;
+    }
+
+    Err(RustyRarError::EntryNotFound(entry_path.to_owned()))
+}
+
+fn map_rar_error(err: unrar::error::UnrarError) -> RustyRarError {
+    let msg = err.to_string();
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("missing password") || lower.contains("password required") {
+        RustyRarError::PasswordRequired
+    } else if lower.contains("bad password") || lower.contains("wrong password") || lower.contains("checksum") {
+        RustyRarError::InvalidPassword
+    } else {
+        RustyRarError::Rar(msg)
+    }
+}
