@@ -11,6 +11,8 @@ pub mod preview;
 pub mod progress;
 pub mod security;
 pub mod split;
+#[cfg(all(target_os = "windows", target_arch = "x86"))]
+mod unrar_x86_shim;
 
 use thiserror::Error;
 
