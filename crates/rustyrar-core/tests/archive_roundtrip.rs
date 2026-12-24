@@ -1021,3 +1021,62 @@ fn empty_inputs_rejected_without_panic() {
         assert!(matches!(res, Err(RustyRarError::InvalidInput(_))));
     }
 }
+
+#[test]
+fn tar_family_in_archive_edit_add_rename_delete() {
+    let tmp = TempDir::new().unwrap();
+    let inputs = seed_sample_tree(tmp.path());
+    let extra = tmp.path().join("extra.txt");
+    fs::write(&extra, b"hello tar edit").unwrap();
+    let cancel = CancelToken::new();
+
+    for (name, fmt) in [
+        ("edit.tar", ArchiveFormat::Tar),
+        ("edit.tar.gz", ArchiveFormat::TarGz),
+        ("edit.tar.zst", ArchiveFormat::TarZst),
+    ] {
+        let arch = tmp.path().join(name);
+        create_archive(
+            &CreateOptions {
+                inputs: inputs.clone(),
+                output_path: arch.clone(),
+                format: fmt,
+                level: CompressionLevel::Fast,
+                method: CompressionMethodChoice::Auto,
+                password: None,
+                threads: 0,
+                split_size_bytes: None,
+                solid: false,
+            },
+            &ProgressTracker::noop("create"),
+            &cancel,
+        )
+        .unwrap();
+
+        edit_archive(
+            &EditArchiveOptions {
+                archive_path: arch.clone(),
+                password: None,
+                add_files: vec![extra.clone()],
+                target_subpath: "project/added".to_owned(),
+                delete_entries: vec!["project/log.txt".to_owned()],
+                renames: vec![(
+                    "project/config.json".to_owned(),
+                    "project/settings.json".to_owned(),
+                )],
+                level: CompressionLevel::Fast,
+                method: CompressionMethodChoice::Auto,
+            },
+            &ProgressTracker::noop("edit"),
+            &cancel,
+        )
+        .unwrap();
+
+        let listing = list_archive(&arch, None).unwrap();
+        let paths: Vec<String> = listing.entries.iter().map(|e| e.path.clone()).collect();
+        assert!(paths.contains(&"project/added/extra.txt".to_owned()), "{name}: missing added file");
+        assert!(paths.contains(&"project/settings.json".to_owned()), "{name}: missing renamed file");
+        assert!(!paths.contains(&"project/config.json".to_owned()), "{name}: old name still present");
+        assert!(!paths.contains(&"project/log.txt".to_owned()), "{name}: deleted file still present");
+    }
+}

@@ -26,6 +26,7 @@ const CREATABLE_FORMATS: &[(ArchiveFormat, &str)] = &[
     (ArchiveFormat::TarGz, "TAR + GZip (.tar.gz)"),
     (ArchiveFormat::Tar, "TAR (.tar)"),
     (ArchiveFormat::Zst, "Zstandard (.zst)"),
+    (ArchiveFormat::Gz, "GZip (.gz)"),
     (ArchiveFormat::Xz, "XZ (.xz)"),
     (ArchiveFormat::Bz2, "Bzip2 (.bz2)"),
 ];
@@ -1278,13 +1279,97 @@ fn show_settings_dialog(app: &mut RustRarApp, ctx: &egui::Context) {
 
                 ui.separator();
 
-                // 6. Offline About (NO GitHub / NO Update)
+                // 6. GitHub Releases Auto-Update
+                ui.label(RichText::new(app.i18n.t("updates")).strong());
+                ui.horizontal(|ui| {
+                    if app.update_checking {
+                        ui.spinner();
+                        ui.label(app.i18n.t("checkingUpdates"));
+                    } else if let Some(ref info) = app.update_info.clone() {
+                        if info.update_available {
+                            ui.label(
+                                RichText::new(app.i18n.tf(
+                                    "newVersionAvailable",
+                                    &[
+                                        ("latest", info.latest_version.clone()),
+                                        ("current", info.current_version.clone()),
+                                    ],
+                                ))
+                                .color(p.signal)
+                                .strong(),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(app.i18n.tf(
+                                    "upToDate",
+                                    &[("current", info.current_version.clone())],
+                                ))
+                                .color(p.synced),
+                            );
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(app.i18n.tf(
+                                "currentVersion",
+                                &[("current", env!("CARGO_PKG_VERSION").to_owned())],
+                            ))
+                            .color(p.text_muted),
+                        );
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !app.update_checking && !app.update_installing,
+                            egui::Button::new(if app.update_checking {
+                                app.i18n.t("checkingEllipsis")
+                            } else {
+                                app.i18n.t("checkNow")
+                            }),
+                        )
+                        .clicked()
+                    {
+                        app.check_updates_background(ctx, false);
+                    }
+                    if let Some(ref info) = app.update_info.clone() {
+                        if info.update_available {
+                            if ui
+                                .add_enabled(
+                                    !app.update_installing,
+                                    egui::Button::new(
+                                        RichText::new(if app.update_installing {
+                                            app.i18n.t("updatingEllipsis")
+                                        } else {
+                                            app.i18n.t("updateNow")
+                                        })
+                                        .color(p.on_signal)
+                                        .strong(),
+                                    )
+                                    .fill(p.signal),
+                                )
+                                .clicked()
+                            {
+                                app.install_update_now(ctx);
+                            }
+                        }
+                    }
+                });
+                if let Some(ref e) = app.update_error {
+                    ui.label(RichText::new(e).color(p.danger).size(11.5));
+                }
+
+                ui.separator();
+
+                // 7. About
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(app.i18n.t("aboutRustRAR")).strong());
                     ui.label(
-                        RichText::new(app.i18n.tf("aboutOfflineDesc", &[("version", "0.4.0".to_owned())]))
-                            .color(p.text_subtle)
-                            .size(11.5),
+                        RichText::new(app.i18n.tf(
+                            "aboutOfflineDesc",
+                            &[("version", env!("CARGO_PKG_VERSION").to_owned())],
+                        ))
+                        .color(p.text_subtle)
+                        .size(11.5),
                     );
                 });
             });

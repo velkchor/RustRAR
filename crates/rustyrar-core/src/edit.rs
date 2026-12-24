@@ -1,3 +1,10 @@
+use bzip2::read::BzDecoder;
+use bzip2::write::BzEncoder;
+use bzip2::Compression as BzCompression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use lzma_rust2::{XzOptions, XzReader, XzWriter};
 use sevenz_rust::{
     AesEncoderOptions, Password, SevenZArchiveEntry, SevenZReader, SevenZWriter,
 };
@@ -5,6 +12,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
+use tar::{Archive, Builder, Header};
 use zip::{AesMode, ZipArchive, ZipWriter};
 
 use crate::detect::detect_format;
@@ -16,7 +24,7 @@ use crate::progress::{CancelToken, ProgressTracker, TrackedWriter};
 use crate::security::normalize_archive_entry_path;
 use crate::RustyRarError;
 
-/// Edit an existing `.zip` or `.7z` archive in-place (add files/folders, delete entries, rename entries).
+/// Edit an existing `.zip`, `.7z`, or `.tar*` archive in-place (add files/folders, delete entries, rename entries).
 /// For `.zip`, untouched entries are copied raw without decompression/recompression.
 pub fn edit_archive(
     opts: &EditArchiveOptions,
@@ -28,8 +36,13 @@ pub fn edit_archive(
     match format {
         ArchiveFormat::Zip => edit_zip(opts, tracker, cancel),
         ArchiveFormat::SevenZ => edit_7z(opts, tracker, cancel),
+        ArchiveFormat::Tar
+        | ArchiveFormat::TarGz
+        | ArchiveFormat::TarBz2
+        | ArchiveFormat::TarXz
+        | ArchiveFormat::TarZst => edit_tar(format, opts, tracker, cancel),
         _ => Err(RustyRarError::UnsupportedFormat(format!(
-            "in-archive editing is supported for ZIP and 7Z archives (got {})",
+            "in-archive editing is supported for ZIP, 7Z, and TAR archives (got {})",
             format.label()
         ))),
     }
@@ -372,6 +385,160 @@ fn edit_7z(
         Ok(OperationSummary {
             output_path: opts.archive_path.clone(),
             format: ArchiveFormat::SevenZ,
+            files_processed: snap.files_done,
+            bytes_processed: snap.bytes_done,
+            elapsed_ms: snap.elapsed_ms,
+            average_speed_mb_s: snap.speed_mb_s,
+            split_parts: None,
+        })
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result
+}
+
+fn edit_tar(
+    format: ArchiveFormat,
+    opts: &EditArchiveOptions,
+    tracker: &ProgressTracker,
+    cancel: &CancelToken,
+) -> Result<OperationSummary, RustyRarError> {
+    let parent = opts
+        .archive_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let temp_file = tempfile::NamedTempFile::new_in(parent)?;
+    let temp_path = temp_file.path().to_path_buf();
+    drop(temp_file);
+
+    let add_items = if opts.add_files.is_empty() {
+        Vec::new()
+    } else {
+        collect_input_items(&opts.add_files)?.0
+    };
+    let new_paths_set: HashSet<String> = add_items
+        .iter()
+        .filter_map(|item| join_subpath(&opts.target_subpath, &item.archive_path).ok())
+        .collect();
+
+    let result = (|| -> Result<OperationSummary, RustyRarError> {
+        let src_file = BufReader::with_capacity(1024 * 1024, File::open(&opts.archive_path)?);
+        let reader: Box<dyn Read> = match format {
+            ArchiveFormat::Tar => Box::new(src_file),
+            ArchiveFormat::TarGz => Box::new(GzDecoder::new(src_file)),
+            ArchiveFormat::TarBz2 => Box::new(BzDecoder::new(src_file)),
+            ArchiveFormat::TarXz => Box::new(XzReader::new(src_file, true)),
+            ArchiveFormat::TarZst => Box::new(zstd::stream::read::Decoder::new(src_file)?),
+            _ => unreachable!(),
+        };
+
+        let out_raw = BufWriter::with_capacity(1024 * 1024, File::create(&temp_path)?);
+        let mut builder: Builder<Box<dyn Write>> = match format {
+            ArchiveFormat::Tar => Builder::new(Box::new(out_raw)),
+            ArchiveFormat::TarGz => Builder::new(Box::new(GzEncoder::new(
+                out_raw,
+                Compression::new(opts.level.gzip_level()),
+            ))),
+            ArchiveFormat::TarBz2 => Builder::new(Box::new(BzEncoder::new(
+                out_raw,
+                BzCompression::new(opts.level.bzip2_level()),
+            ))),
+            ArchiveFormat::TarXz => {
+                let xzw = XzWriter::new(out_raw, XzOptions::with_preset(opts.level.xz_preset()))?;
+                Builder::new(Box::new(xzw))
+            }
+            ArchiveFormat::TarZst => {
+                let mut enc = zstd::stream::write::Encoder::new(out_raw, opts.level.zstd_level())?;
+                enc.multithread(0)?;
+                Builder::new(Box::new(enc.auto_finish()))
+            }
+            _ => unreachable!(),
+        };
+
+        let mut archive = Archive::new(reader);
+        let mut written_paths: HashSet<String> = HashSet::new();
+        let mut buf = vec![0u8; 1024 * 1024];
+
+        for entry_res in archive.entries()? {
+            cancel.check()?;
+            let mut entry = entry_res?;
+            let raw_path = entry.path()?.to_string_lossy().into_owned();
+            if raw_path.is_empty() || raw_path == "." || raw_path == "./" {
+                continue;
+            }
+            let norm = normalize_archive_entry_path(&raw_path)?;
+            if norm.is_empty()
+                || (!opts.delete_entries.is_empty()
+                    && matches_selection(&norm, &opts.delete_entries))
+            {
+                continue;
+            }
+            let target_norm = apply_rename(&norm, &opts.renames)?;
+            if new_paths_set.contains(&target_norm) || !written_paths.insert(target_norm.clone()) {
+                continue;
+            }
+            tracker.set_current_file(&target_norm);
+            let mut header = entry.header().clone();
+            let size = header.size().unwrap_or(0);
+            if header.entry_type().is_dir() {
+                header.set_cksum();
+                builder.append_data(&mut header, &target_norm, io::empty())?;
+            } else {
+                let mut data = Vec::with_capacity(size.min(64 * 1024 * 1024) as usize);
+                let mut total = 0u64;
+                loop {
+                    cancel.check()?;
+                    let n = entry.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    data.extend_from_slice(&buf[..n]);
+                    total += n as u64;
+                }
+                header.set_size(total);
+                header.set_cksum();
+                builder.append_data(&mut header, &target_norm, &data[..])?;
+                tracker.inc_bytes(total);
+                tracker.inc_files(1);
+            }
+        }
+        drop(archive);
+
+        for item in &add_items {
+            cancel.check()?;
+            let target_path = join_subpath(&opts.target_subpath, &item.archive_path)?;
+            if target_path.is_empty() || !written_paths.insert(target_path.clone()) {
+                continue;
+            }
+            tracker.set_current_file(&target_path);
+            if item.is_dir {
+                let mut header = Header::new_gnu();
+                header.set_entry_type(tar::EntryType::Directory);
+                header.set_size(0);
+                header.set_mode(0o755);
+                header.set_cksum();
+                builder.append_data(&mut header, &target_path, io::empty())?;
+            } else {
+                let mut f = BufReader::with_capacity(1024 * 1024, File::open(&item.disk_path)?);
+                builder.append_file(&target_path, f.get_mut())?;
+                tracker.inc_bytes(item.size);
+                tracker.inc_files(1);
+            }
+        }
+
+        let mut inner_writer = builder.into_inner()?;
+        inner_writer.flush()?;
+        drop(inner_writer);
+
+        atomic_replace(&temp_path, &opts.archive_path)?;
+        tracker.finish();
+        let snap = tracker.snapshot();
+        Ok(OperationSummary {
+            output_path: opts.archive_path.clone(),
+            format,
             files_processed: snap.files_done,
             bytes_processed: snap.bytes_done,
             elapsed_ms: snap.elapsed_ms,

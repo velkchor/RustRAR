@@ -134,6 +134,8 @@ impl eframe::App for RustRarApp {
             || self.hashes_loading
             || self.diff_dlg.loading
             || self.bench_dlg.running
+            || self.update_checking
+            || self.update_installing
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -562,14 +564,41 @@ impl RustRarApp {
                         });
                     });
 
-                    // Right side: version + native brand badge
+                    // Right side: optional update pill + version label
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustRAR v0.4.0")
+                            RichText::new(format!("RustRAR v{}", env!("CARGO_PKG_VERSION")))
                                 .size(11.0)
                                 .color(p.text_subtle)
                                 .monospace(),
                         );
+                        if let Some(ref info) = self.update_info {
+                            if info.update_available {
+                                let lbl = self.i18n.tf(
+                                    "updateBadge",
+                                    &[("version", info.latest_version.clone())],
+                                );
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(lbl)
+                                                .size(10.5)
+                                                .strong()
+                                                .color(p.on_signal),
+                                        )
+                                        .fill(p.signal)
+                                        .corner_radius(CornerRadius::same(3)),
+                                    )
+                                    .on_hover_text(self.i18n.tf(
+                                        "updateAvailableTooltip",
+                                        &[("version", info.latest_version.clone())],
+                                    ))
+                                    .clicked()
+                                {
+                                    self.settings_dlg.open = true;
+                                }
+                            }
+                        }
                     });
                 });
             });

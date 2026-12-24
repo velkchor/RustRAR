@@ -9,6 +9,7 @@ mod prefs;
 mod state;
 mod theme;
 mod ui;
+mod updater;
 mod win32;
 
 use crate::state::{RustRarApp, StartupAction};
@@ -96,7 +97,7 @@ fn main() -> eframe::Result<()> {
             .with_resizable(false);
     } else {
         viewport = viewport
-            .with_title("RustRAR v0.4.0")
+            .with_title(format!("RustRAR v{}", env!("CARGO_PKG_VERSION")))
             .with_inner_size([1240.0, 780.0])
             .with_min_inner_size([860.0, 540.0]);
     }

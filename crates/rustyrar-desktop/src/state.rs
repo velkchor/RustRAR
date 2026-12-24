@@ -404,6 +404,14 @@ pub struct RustRarApp {
     pub delete_confirm_open: bool,
     pub pw_dlg: PasswordDialogState,
     pub settings_dlg: SettingsDialogState,
+
+    // Auto-updater
+    pub update_info: Option<crate::updater::UpdateInfo>,
+    pub update_checking: bool,
+    pub update_installing: bool,
+    pub update_error: Option<String>,
+    pub update_rx: Option<Receiver<Result<crate::updater::UpdateInfo, String>>>,
+    pub update_dl_rx: Option<Receiver<Result<(), String>>>,
 }
 
 impl RustRarApp {
@@ -486,6 +494,12 @@ impl RustRarApp {
                 assoc_error: None,
                 assoc_saved: false,
             },
+            update_info: None,
+            update_checking: false,
+            update_installing: false,
+            update_error: None,
+            update_rx: None,
+            update_dl_rx: None,
         };
 
         if let Some(action) = startup_action {
@@ -566,6 +580,10 @@ impl RustRarApp {
             app.open_disk_folder(place.path, true);
         }
 
+        if !app.standalone_mode {
+            app.check_updates_background(&cc.egui_ctx, true);
+        }
+
         app
     }
 
@@ -581,7 +599,16 @@ impl RustRarApp {
     pub fn can_edit_archive(&self) -> bool {
         self.listing.as_ref().is_some_and(|l| {
             !self.is_split_archive()
-                && matches!(l.format, ArchiveFormat::Zip | ArchiveFormat::SevenZ)
+                && matches!(
+                    l.format,
+                    ArchiveFormat::Zip
+                        | ArchiveFormat::SevenZ
+                        | ArchiveFormat::Tar
+                        | ArchiveFormat::TarGz
+                        | ArchiveFormat::TarBz2
+                        | ArchiveFormat::TarXz
+                        | ArchiveFormat::TarZst
+                )
         })
     }
 
@@ -1586,6 +1613,82 @@ impl RustRarApp {
                 }
             }
         }
+
+        if let Some(ref rx) = self.update_rx {
+            if let Ok((silent, res)) = rx.try_recv().map(|r| (false, r)) {
+                let _ = silent;
+                self.update_rx = None;
+                self.update_checking = false;
+                match res {
+                    Ok(info) => {
+                        self.update_info = Some(info);
+                        self.update_error = None;
+                    }
+                    Err(e) => {
+                        // Do not bother the user on startup if offline
+                        if self.settings_dlg.open {
+                            self.update_error = Some(e);
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(ref rx) = self.update_dl_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.update_dl_rx = None;
+                self.update_installing = false;
+                match res {
+                    Ok(()) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => {
+                        self.update_error = Some(e);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn check_updates_background(&mut self, ctx: &egui::Context, silent: bool) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        if !silent {
+            self.update_error = None;
+        }
+        let (tx, rx) = mpsc::channel();
+        let ctx_done = ctx.clone();
+        thread::spawn(move || {
+            let res = crate::updater::check_for_update();
+            let _ = tx.send(res);
+            ctx_done.request_repaint();
+        });
+        self.update_rx = Some(rx);
+    }
+
+    pub fn install_update_now(&mut self, ctx: &egui::Context) {
+        if self.update_installing {
+            return;
+        }
+        let Some(ref info) = self.update_info else {
+            return;
+        };
+        let (Some(url), Some(name)) = (info.installer_url.clone(), info.installer_name.clone()) else {
+            crate::updater::open_release_url(&info.release_url);
+            return;
+        };
+        self.update_installing = true;
+        self.update_error = None;
+        let (tx, rx) = mpsc::channel();
+        let ctx_done = ctx.clone();
+        thread::spawn(move || {
+            let res = crate::updater::download_and_launch_installer(&url, &name);
+            let _ = tx.send(res);
+            ctx_done.request_repaint();
+        });
+        self.update_dl_rx = Some(rx);
     }
 }
 

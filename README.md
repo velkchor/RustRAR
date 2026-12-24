@@ -16,7 +16,7 @@ Built with pure Rust (<code>eframe</code> / <code>egui</code> + OpenGL) — zero
 
 ---
 
-## Download (`v0.4.0`)
+## Download (`v0.4.1`)
 
 ### Windows
 
@@ -55,13 +55,13 @@ flatpak run io.github.velkchor.RustRAR
 - **Ultra compression & real Solid 7z.** Choose **Auto** or **Custom** defaults with 5 quick profiles (`Auto`, `Fast`, `Balanced`, `Maximum`, `Ultra`), multi-threaded Zstd (up to level 22), LZMA2 (up to level 9), Deflate, Bzip2, XZ, and continuous **Solid 7z** blocks.
 - **Split archives (`.001`).** Create multi-volume archives (`10 MB`, `25 MB`, `100 MB`, `700 MB`, `4 GB`, or custom MB), extract transparently, and join parts back into a single archive.
 - **Smart Extract.** Extracts directly when an archive has a single top-level folder (avoiding `foo/foo/`) or wraps loose files inside a clean archive-named folder automatically.
-- **In-archive editing & conversion.** Add files, delete entries, or rename entries inside `.zip` and `.7z` archives; convert archives between formats in one click.
+- **In-archive editing & conversion.** Add files, delete entries, or rename entries inside `.zip`, `.7z`, `.tar`, `.tar.gz`, `.tar.bz2`, `.tar.xz`, and `.tar.zst` archives; convert archives between formats in one click.
 - **Archive Diff, Benchmark & Comments.** Compare two archive versions side-by-side (`Added` / `Removed` / `Modified`), benchmark Deflate / Zstd / Bzip2 / LZMA2 speed & size in one table, and view/edit embedded archive comments.
 - **Preview & Checksums.** Inspect text, source code, images (GPU texture), PDFs, and binary hex dumps without extracting. Copy **SHA-256**, **MD5**, **BLAKE3**, or **CRC32** checksums in one click.
 - **Windows Explorer integration.** Per-user (HKCU, no admin required) right-click menu with optional Windows 11 direct top-level menu toggle, default app / `.rar` file associations, and compact standalone progress window.
 - **Removable recent archives.** Remove individual entries (`×` or right-click) or clear all recent archives at once.
 - **Zip-Slip protection.** Every extracted path is strictly sanitized against `..`, drive letters, UNC paths, NUL bytes, Windows reserved device names, and escaping symlinks.
-- **Completely offline.** Zero ads, zero telemetry, zero accounts, zero auto-update phone-homes.
+- **GitHub Releases auto-update.** Checks `velkchor/RustRAR` releases asynchronously on startup (silent if offline), shows an update badge in the menu bar when a newer version exists, and installs the matching Windows architecture (`x64`/`x86`/`arm64`) update in-place from **Settings -> Updates**. Zero ads, zero telemetry, zero accounts.
 
 ## Supported Formats
 
@@ -70,15 +70,15 @@ flatpak run io.github.velkchor.RustRAR
 | `.zip` | Yes | Yes | Yes | Yes | Create & Extract |
 | `.7z` | Yes | Yes | Yes (Solid) | Yes | Create & Extract |
 | `.rar` | Yes | Yes | Extract-only* | - | Extract |
-| `.tar` | Yes | Yes | Yes | - | - |
-| `.tar.gz` / `.tgz` | Yes | Yes | Yes | - | - |
-| `.tar.bz2` / `.tbz2` | Yes | Yes | Yes | - | - |
-| `.tar.xz` / `.txz` | Yes | Yes | Yes | - | - |
-| `.tar.zst` / `.tzst` | Yes | Yes | Yes | - | - |
-| `.gz` | Yes | Yes | Yes | - | - |
-| `.bz2` | Yes | Yes | Yes | - | - |
-| `.xz` | Yes | Yes | Yes | - | - |
-| `.zst` | Yes | Yes | Yes | - | - |
+| `.tar` | Yes | Yes | Yes | Yes | - |
+| `.tar.gz` / `.tgz` | Yes | Yes | Yes | Yes | - |
+| `.tar.bz2` / `.tbz2` | Yes | Yes | Yes | Yes | - |
+| `.tar.xz` / `.txz` | Yes | Yes | Yes | Yes | - |
+| `.tar.zst` / `.tzst` | Yes | Yes | Yes | Yes | - |
+| `.gz` | Yes | Yes | Yes | Single-file | - |
+| `.bz2` | Yes | Yes | Yes | Single-file | - |
+| `.xz` | Yes | Yes | Yes | Single-file | - |
+| `.zst` | Yes | Yes | Yes | Single-file | - |
 | `.iso` | Yes | Yes | Read-only | - | - |
 
 <sub>*RAR creation uses a proprietary format; use `.7z` or `.zip` when creating archives.</sub>
