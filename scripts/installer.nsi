@@ -7,8 +7,14 @@ Unicode True
 !ifndef APP_VERSION
   !define APP_VERSION "0.4.0"
 !endif
+!ifndef BIN_DIR
+  !define BIN_DIR "..\target\release"
+!endif
+!ifndef ARCH_LABEL
+  !define ARCH_LABEL "x64"
+!endif
 !ifndef OUT_FILE
-  !define OUT_FILE "..\target\release\RustRAR-v${APP_VERSION}-windows-x64-setup.exe"
+  !define OUT_FILE "..\target\release\RustRAR-v${APP_VERSION}-windows-${ARCH_LABEL}-setup.exe"
 !endif
 
 !define APP_NAME "RustRAR"
@@ -77,8 +83,8 @@ Section "!${APP_NAME} (Core Application)" SecCore
   nsExec::ExecToLog 'taskkill /F /IM "${APP_EXE}"'
 
   SetOutPath "$INSTDIR"
-  File "..\target\release\rustyrar-desktop.exe"
-  File "..\target\release\rustyrar.exe"
+  File "${BIN_DIR}\rustyrar-desktop.exe"
+  File "${BIN_DIR}\rustyrar.exe"
   File "..\README.md"
 
   SetOutPath "$INSTDIR\scripts"

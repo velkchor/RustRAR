@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.label }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, label: x64 }
+          - { target: i686-pc-windows-msvc, label: x86 }
+          - { target: aarch64-pc-windows-msvc, label: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: win-${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p rustyrar-cli -p rustyrar-desktop
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $bin = "..\target\${{ matrix.target }}\release"
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /V2 "/DBIN_DIR=$bin" "/DARCH_LABEL=${{ matrix.label }}" "/DOUT_FILE=..\dist\RustRAR-windows-${{ matrix.label }}-setup.exe" scripts\installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $t = "target\${{ matrix.target }}\release"
+          Compress-Archive -Path "$t\rustyrar-desktop.exe", "$t\rustyrar.exe" -DestinationPath "dist\RustRAR-windows-${{ matrix.label }}-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.label }}
+          path: dist/*
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, arch: x86_64, deb: amd64, appimage_tool: x86_64 }
+          - { runner: ubuntu-22.04-arm, arch: aarch64, deb: arm64, appimage_tool: aarch64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgl1-mesa-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev flatpak flatpak-builder desktop-file-utils file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
+      - name: Build
+        run: cargo build --release --locked -p rustyrar-cli -p rustyrar-desktop
+      - name: Package tools
+        run: cargo install --locked cargo-deb cargo-generate-rpm
+      - name: Package
+        run: |
+          set -euxo pipefail
+          VER="${GITHUB_REF_NAME:-v0.4.0}"
+          VER="${VER#v}"
+          mkdir -p dist
+          strip target/release/rustyrar-desktop target/release/rustyrar
+
+          # tar.gz
+          mkdir -p stage/rustyrar
+          cp target/release/rustyrar-desktop target/release/rustyrar packaging/linux/rustyrar.desktop packaging/linux/rustyrar.png LICENSE stage/rustyrar/
+          tar -C stage -czf dist/RustRAR-linux-${{ matrix.arch }}.tar.gz rustyrar
+
+          # deb
+          cargo deb -p rustyrar-desktop --no-build --output dist/RustRAR-linux-${{ matrix.arch }}.deb
+
+          # rpm
+          cargo generate-rpm -p crates/rustyrar-desktop --output dist/RustRAR-linux-${{ matrix.arch }}.rpm
+
+          # AppImage
+          mkdir -p AppDir/usr/bin
+          cp target/release/rustyrar-desktop target/release/rustyrar AppDir/usr/bin/
+          cp packaging/linux/rustyrar.desktop packaging/linux/rustyrar.png AppDir/
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/rustyrar-desktop" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.appimage_tool }}.AppImage"
+          chmod +x appimagetool
+          ARCH=${{ matrix.arch }} APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir dist/RustRAR-linux-${{ matrix.arch }}.AppImage
+
+          # Flatpak bundle
+          mkdir -p packaging/flatpak/bin
+          cp target/release/rustyrar-desktop target/release/rustyrar packaging/flatpak/bin/
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --force-clean --install-deps-from=flathub --repo=fp-repo fp-build packaging/flatpak/io.github.velkchor.RustRAR.yml
+          flatpak build-bundle fp-repo dist/RustRAR-linux-${{ matrix.arch }}.flatpak io.github.velkchor.RustRAR
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    name: Publish release
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh dist
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "RustRAR $GITHUB_REF_NAME" --generate-notes

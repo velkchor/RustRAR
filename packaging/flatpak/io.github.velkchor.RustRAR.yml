@@ -1,0 +1,29 @@
+app-id: io.github.velkchor.RustRAR
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: rustyrar-desktop
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=host
+modules:
+  - name: rustyrar
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 rustyrar-desktop /app/bin/rustyrar-desktop
+      - install -Dm755 rustyrar /app/bin/rustyrar
+      - install -Dm644 rustyrar.png /app/share/icons/hicolor/128x128/apps/io.github.velkchor.RustRAR.png
+      - sed 's/^Icon=.*/Icon=io.github.velkchor.RustRAR/' rustyrar.desktop > io.github.velkchor.RustRAR.desktop
+      - install -Dm644 io.github.velkchor.RustRAR.desktop /app/share/applications/io.github.velkchor.RustRAR.desktop
+    sources:
+      - type: file
+        path: bin/rustyrar-desktop
+      - type: file
+        path: bin/rustyrar
+      - type: file
+        path: ../linux/rustyrar.png
+      - type: file
+        path: ../linux/rustyrar.desktop
