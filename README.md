@@ -16,7 +16,7 @@ Built with pure Rust (<code>eframe</code> / <code>egui</code> + OpenGL) — zero
 
 ---
 
-## Download (`v0.4.1`)
+## Download (`v0.4.2`)
 
 ### Windows
 

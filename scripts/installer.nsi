@@ -5,7 +5,7 @@ Unicode True
 !include "FileFunc.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.4.1"
+  !define APP_VERSION "0.4.2"
 !endif
 !ifndef BIN_DIR
   !define BIN_DIR "..\target\release"

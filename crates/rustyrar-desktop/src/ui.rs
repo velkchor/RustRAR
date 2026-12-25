@@ -1273,7 +1273,7 @@ impl RustRarApp {
 
         let table_rect = ui.available_rect_before_wrap();
 
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        let scroll_out = egui::ScrollArea::horizontal().show(ui, |ui| {
             let table = TableBuilder::new(ui)
                 .id_salt("archive_table")
                 .striped(false)
@@ -1491,48 +1491,54 @@ impl RustRarApp {
                 });
         });
 
-        // Empty-space native context menu (replaces browser menu completely!)
-        let empty_resp = ui.interact(
-            table_rect,
-            ui.id().with("archive_empty_space_ctx"),
-            Sense::click(),
+        let empty_top = scroll_out.inner_rect.max.y.max(table_rect.min.y);
+        let empty_rect = Rect::from_min_max(
+            Pos2::new(table_rect.min.x, empty_top),
+            table_rect.max,
         );
-        empty_resp.context_menu(|ui| {
-            if ui.button(self.i18n.t("smartExtract")).clicked() {
-                ctx_action = Some(ArchiveRowAction::ExtractSmart);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("extractHere")).clicked() {
-                ctx_action = Some(ArchiveRowAction::ExtractHere);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("extractToEllipsis")).clicked() {
-                ctx_action = Some(ArchiveRowAction::ExtractDialog);
-                ui.close_menu();
-            }
-            ui.separator();
-            if editable && ui.button(self.i18n.t("addToArchive")).clicked() {
-                ctx_action = Some(ArchiveRowAction::AddFiles);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("convert")).clicked() {
-                ctx_action = Some(ArchiveRowAction::Convert);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("test")).clicked() {
-                ctx_action = Some(ArchiveRowAction::Test);
-                ui.close_menu();
-            }
-            ui.separator();
-            if ui.button(self.i18n.t("selectAll")).clicked() {
-                ctx_action = Some(ArchiveRowAction::SelectAll);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("refresh")).clicked() {
-                ctx_action = Some(ArchiveRowAction::Refresh);
-                ui.close_menu();
-            }
-        });
+        if empty_rect.height() > 2.0 && empty_rect.width() > 2.0 {
+            let empty_resp = ui.interact(
+                empty_rect,
+                ui.id().with("archive_empty_space_ctx"),
+                Sense::click(),
+            );
+            empty_resp.context_menu(|ui| {
+                if ui.button(self.i18n.t("smartExtract")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::ExtractSmart);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("extractHere")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::ExtractHere);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("extractToEllipsis")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::ExtractDialog);
+                    ui.close_menu();
+                }
+                ui.separator();
+                if editable && ui.button(self.i18n.t("addToArchive")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::AddFiles);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("convert")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::Convert);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("test")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::Test);
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button(self.i18n.t("selectAll")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::SelectAll);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("refresh")).clicked() {
+                    ctx_action = Some(ArchiveRowAction::Refresh);
+                    ui.close_menu();
+                }
+            });
+        }
 
         // Apply deferred state mutations cleanly
         if let Some(p_sel) = right_click_select {
@@ -1611,7 +1617,7 @@ impl RustRarApp {
 
         let table_rect = ui.available_rect_before_wrap();
 
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        let scroll_out = egui::ScrollArea::horizontal().show(ui, |ui| {
             let table = TableBuilder::new(ui)
                 .id_salt("disk_table")
                 .striped(false)
@@ -1778,37 +1784,43 @@ impl RustRarApp {
                 });
         });
 
-        // Empty space context menu
-        let empty_resp = ui.interact(
-            table_rect,
-            ui.id().with("disk_empty_space_ctx"),
-            Sense::click(),
+        let empty_top = scroll_out.inner_rect.max.y.max(table_rect.min.y);
+        let empty_rect = Rect::from_min_max(
+            Pos2::new(table_rect.min.x, empty_top),
+            table_rect.max,
         );
-        empty_resp.context_menu(|ui| {
-            if ui.button(self.i18n.t("openArchive")).clicked() {
-                disk_action = Some(DiskRowAction::PickArchive);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("createArchive")).clicked() {
-                disk_action = Some(DiskRowAction::CompressSelected);
-                ui.close_menu();
-            }
-            ui.separator();
-            if ui.button(self.i18n.t("selectAll")).clicked() {
-                disk_action = Some(DiskRowAction::SelectAll);
-                ui.close_menu();
-            }
-            if ui.button(self.i18n.t("refresh")).clicked() {
-                disk_action = Some(DiskRowAction::Refresh);
-                ui.close_menu();
-            }
-            if let Some(ref cur) = self.disk_path.clone() {
-                if ui.button(self.i18n.t("openFolder")).clicked() {
-                    disk_action = Some(DiskRowAction::RevealExplorer(cur.clone()));
+        if empty_rect.height() > 2.0 && empty_rect.width() > 2.0 {
+            let empty_resp = ui.interact(
+                empty_rect,
+                ui.id().with("disk_empty_space_ctx"),
+                Sense::click(),
+            );
+            empty_resp.context_menu(|ui| {
+                if ui.button(self.i18n.t("openArchive")).clicked() {
+                    disk_action = Some(DiskRowAction::PickArchive);
                     ui.close_menu();
                 }
-            }
-        });
+                if ui.button(self.i18n.t("createArchive")).clicked() {
+                    disk_action = Some(DiskRowAction::CompressSelected);
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button(self.i18n.t("selectAll")).clicked() {
+                    disk_action = Some(DiskRowAction::SelectAll);
+                    ui.close_menu();
+                }
+                if ui.button(self.i18n.t("refresh")).clicked() {
+                    disk_action = Some(DiskRowAction::Refresh);
+                    ui.close_menu();
+                }
+                if let Some(ref cur) = self.disk_path.clone() {
+                    if ui.button(self.i18n.t("openFolder")).clicked() {
+                        disk_action = Some(DiskRowAction::RevealExplorer(cur.clone()));
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
 
         if let Some(p_sel) = right_click_select {
             self.selected_paths.clear();
